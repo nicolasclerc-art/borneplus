@@ -1,5 +1,5 @@
-// Borne+ V0.1 : garde l'application en mémoire ; les données (bornes, prix, état) viennent toujours d'Internet
-const C = "borneplus-v0-1";
+// Borne+ V0.3 : garde l'application en mémoire ; les données (bornes, prix, état) viennent toujours d'Internet
+const C = "borneplus-v0-3";
 const LOCAL = ["index.html", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
 const CDN = ["https://unpkg.com/leaflet@1.9.4/dist/leaflet.css", "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(C).then(c => c.addAll(["./"].concat(LOCAL.map(x => "./" + x), CDN))).then(() => self.skipWaiting())); });

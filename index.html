@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#077A9D">
-<title>Borne+ V0.1</title>
+<title>Borne+ V0.3</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -39,6 +39,7 @@
 #nets .sw{padding:6px 0}
 .item{padding:10px 0;border-bottom:1px solid #eee}
 .item b{display:block}
+.stop{padding:10px;border-radius:10px;background:#f4f9fb;margin:8px 0}.stop b{color:#077A9D}.tot{padding:12px;border-radius:10px;background:#077A9D;color:#fff;margin:10px 0}
 .pop b{font-size:15px}.pop .l{margin:3px 0}.pop a{display:inline-block;margin:6px 6px 0 0;padding:8px 12px;border-radius:16px;background:var(--p);color:#fff;text-decoration:none}
 pre.diag{white-space:pre-wrap;font-size:12px;background:#f6f6f6;padding:8px;border-radius:8px}
 </style>
@@ -54,8 +55,10 @@ pre.diag{white-space:pre-wrap;font-size:12px;background:#f6f6f6;padding:8px;bord
   <div class="row">
     <button class="btn" id="bHere">Bornes ici</button>
     <button class="btn sec" id="bRoute" style="display:none">Bornes sur le trajet</button>
+    <button class="btn" id="bPlan" style="display:none;background:#00A972">⚡ Planifier</button>
     <button class="btn warn" id="bClear" style="display:none">✕ Trajet</button>
   </div>
+  <div id="socBadge" style="display:none;margin-top:6px"></div>
   <div id="status">Appuyez sur ◎ pour activer le GPS, puis « Bornes ici ».</div>
 </div>
 
@@ -74,6 +77,29 @@ pre.diag{white-space:pre-wrap;font-size:12px;background:#f6f6f6;padding:8px;bord
   <p><button class="btn" id="bFilOk">Appliquer</button> <button class="btn sec" id="bFilClose">Fermer</button></p>
 </div></div>
 
+
+<div class="sheet" id="shPlan"><div class="in">
+  <h3>Planificateur — Peugeot E-3008</h3>
+  <label>Batterie</label><select id="pBat"><option value="73">E-3008 210 — 73 kWh utiles</option><option value="97">E-3008 230 Grande Autonomie — 97 kWh utiles</option></select>
+  <details style="margin-top:8px"><summary><b>🔋 SOC automatique (MyPeugeot via psa_car_controller)</b></summary>
+  <label>Adresse du relais (https://…)</label><input type="text" id="aUrl" placeholder="https://mon-pc.xxxx.ts.net">
+  <label>VIN du véhicule</label><input type="text" id="aVin" placeholder="VR3…">
+  <label>Clé du relais</label><input type="text" id="aKey" placeholder="clé choisie dans le relais">
+  <p><button class="btn sec" id="bSocTest">Tester la lecture</button> <span id="socTest" class="hint"></span></p>
+  <p class="hint">Lecture toutes les 5 min. Laisser vide = saisie manuelle.</p></details>
+  <label>SOC actuel (%) <a href="intent://#Intent;package=com.psa.mym.mypeugeot;S.browser_fallback_url=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dcom.psa.mym.mypeugeot;end" style="font-weight:400;font-size:13px">→ lire dans MyPeugeot</a></label><input type="number" id="pSoc" min="1" max="100">
+  <label>Vitesse habituelle sur autoroute</label><select id="pSpd"><option value="19">110 km/h (≈ 19 kWh/100 km)</option><option value="21">120 km/h (≈ 21 kWh/100 km)</option><option value="23.5">130 km/h (≈ 23,5 kWh/100 km)</option></select>
+  <label>Ou consommation personnalisée (kWh/100 km, 0 = selon la vitesse)</label><input type="number" id="pCons" step="0.5" min="0">
+  <label>Marge de sécurité (hiver, charge, relief) en %</label><input type="number" id="pMar" step="5" min="0" max="50">
+  <label>SOC minimum à l'arrivée à une borne / à destination (%)</label><input type="number" id="pRes" min="5" max="50">
+  <label>Charger jusqu'à (%) — au-delà de 80 % la charge devient lente</label><input type="number" id="pMax" min="50" max="100">
+  <label>Priorité des arrêts</label><select id="pPrio"><option value="equi">Équilibré (bon prix, borne rapide)</option><option value="prix">Le moins cher</option><option value="vite">Le plus rapide</option></select>
+  <label>Puissance minimale des bornes d'arrêt (kW)</label><select id="pPow"><option>50</option><option>100</option><option>150</option></select>
+  <p class="hint">Les arrêts respectent vos filtres (autoroute, prix, réseaux). Si aucune borne ne convient, l'app le signale et propose une borne d'autoroute en dernier recours.</p>
+  <p><button class="btn" id="bPlanGo">Calculer le plan</button> <button class="btn sec" id="bPlanClose">Fermer</button></p>
+  <div id="planOut"></div>
+</div></div>
+
 <div class="sheet" id="shList"><div class="in">
   <h3>Bornes affichées <span class="hint" id="listN"></span></h3>
   <div class="row"><button class="btn sec" id="sDist">Trier : distance</button> <button class="btn sec" id="sPrice">Trier : prix</button></div>
@@ -83,7 +109,7 @@ pre.diag{white-space:pre-wrap;font-size:12px;background:#f6f6f6;padding:8px;bord
 
 <script>
 "use strict";
-const VERSION = "0.1";
+const VERSION = "0.3";
 const DATASET = "base-nationale-des-points-de-recharge-pour-vehicules-electriques-en-france-irve";
 const TAB = "https://tabular-api.data.gouv.fr/api/resources/";
 const OVERPASS = "https://overpass-api.de/api/interpreter";
@@ -228,7 +254,7 @@ async function loadBoxes(boxes,label){
   let rows=[],src="IRVE";
   try{
     await resolveRid();
-    for(let i=0;i<boxes.length;i++){const b=boxes[i];status("Chargement des bornes ("+label+") "+(i+1)+"/"+boxes.length+"…");rows.push(...await irveBBox(b[0],b[1],b[2],b[3],routeCoords?Math.max(S.pow,0):S.pow));}
+    for(let i=0;i<boxes.length;i++){const b=boxes[i];status("Chargement des bornes ("+label+") "+(i+1)+"/"+boxes.length+"…");rows.push(...await irveBBox(b[0],b[1],b[2],b[3],Math.max(S.pow,PLAN_POW)));}
     var st=groupIrve(rows);diag("IRVE : "+rows.length+" points de charge, "+st.length+" stations");
   }catch(err){
     diag("IRVE indisponible ("+err.message+") → secours OpenStreetMap");src="OSM";st=[];
@@ -247,14 +273,14 @@ function boxAround(c,kmR){const dLa=kmR/111,dLo=kmR/(111*Math.cos(c[0]*Math.PI/1
 function loadHere(){
   const b=map.getBounds();let s=b.getSouth(),w=b.getWest(),n=b.getNorth(),e=b.getEast();
   if(km([s,w],[n,e])>60){const c=me&&map.getBounds().contains(me)?me:[(s+n)/2,(w+e)/2];[s,w,n,e]=boxAround(c,20);map.fitBounds([[s,w],[n,e]]);}
-  loadBoxes([[s,w,n,e]],"zone affichée");
+  return loadBoxes([[s,w,n,e]],"zone affichée");
 }
 function loadRoute(){
   if(!routeCoords)return;const boxes=[];let last=null;
   for(const p of routeCoords){if(!last||km(last,p)>=25){boxes.push(boxAround(p,Math.max(S.cor,2)+13));last=p;}}
   boxes.push(boxAround(routeCoords[routeCoords.length-1],Math.max(S.cor,2)+13));
   if(S.pow<50)diag("Conseil trajet : puissance mini 50 kW pour aller plus vite");
-  loadBoxes(boxes,"trajet");
+  return loadBoxes(boxes,"trajet");
 }
 
 // ---------- Filtres et affichage ----------
@@ -350,20 +376,133 @@ async function setDest(d){
   if(!me){status("Activez d'abord le GPS (◎) pour partir de votre position.");startGps();return;}
   if(destMarker)map.removeLayer(destMarker);destMarker=L.marker(d).addTo(map);
   status("Calcul de l'itinéraire…");
-  try{const r=await route(me,d);routeCoords=r.c;
+  try{const r=await route(me,d);routeCoords=r.c;routeInfo=r;document.getElementById("bPlan").style.display="";
     if(routeLine)map.removeLayer(routeLine);routeLine=L.polyline(routeCoords,{color:"#077A9D",weight:6,opacity:.8}).addTo(map);
     map.fitBounds(routeLine.getBounds(),{padding:[40,40]});follow=false;document.getElementById("bLoc").classList.remove("on");
     document.getElementById("bRoute").style.display="";document.getElementById("bClear").style.display="";
-    status(`Trajet : ${Math.round(r.km)} km · ${Math.floor(r.min/60)} h ${String(Math.round(r.min%60)).padStart(2,"0")} (source ${r.src}). Appuyez sur « Bornes sur le trajet ».`);
+    status(`Trajet : ${Math.round(r.km)} km · ${Math.floor(r.min/60)} h ${String(Math.round(r.min%60)).padStart(2,"0")} (source ${r.src}). Appuyez sur « ⚡ Planifier » ou « Bornes sur le trajet ».`);
   }catch(e){status("Itinéraire impossible : "+e.message);}
 }
 
+
+// ================= Planificateur E-3008 (V0.2) =================
+const PDEF={bat:73,soc:80,spd:21,cons:0,mar:10,res:15,max:80,pow:50,prio:"equi"};
+let P=Object.assign({},PDEF,JSON.parse(localStorage.getItem("bp_plan")||"{}"));
+function savePlan(){localStorage.setItem("bp_plan",JSON.stringify(P));}
+let PLAN_POW=0,routeInfo=null;const planLayer=L.layerGroup().addTo(map);
+// courbe de charge approchée de l'E-3008 (kW côté voiture selon le SOC), d'après essais publiés
+function carKw(soc){if(soc<50)return 140;if(soc<60)return 105;if(soc<70)return 80;if(soc<80)return 60;if(soc<90)return 35;return 20;}
+function chargeSim(from,to,bat,stKw){let t=0;for(let s=Math.floor(from);s<Math.ceil(to);s++){const kw=Math.max(5,Math.min(carKw(s),(stKw||50)*0.95));t+=(bat/100)/kw*60;}return t;}
+function cumKm(c){const a=[0];for(let i=1;i<c.length;i++)a.push(a[i-1]+km(c[i-1],c[i]));return a;}
+function projOnRoute(p,c,cum){let best=1e9,bi=0;for(let i=0;i<c.length;i+=2){const d=km(p,c[i]);if(d<best){best=d;bi=i;}}return {s:cum[bi],off:best};}
+function stopCost(st,kwhGrid,mins){const p=st.price;if(p.free)return 0;if(p.kwh===null&&p.min===null)return null;return (p.kwh||0)*kwhGrid+(p.min||0)*mins+(p.fee||0);}
+function computePlan(cands,allSt){
+  const c=routeCoords,cum=cumKm(c),total=cum[cum.length-1];
+  const cons=(P.cons>0?P.cons:P.spd)*(1+P.mar/100)/100;
+  const kmPerPct=(P.bat/100)/cons;
+  const prep=arr=>arr.map(st=>{const pr=projOnRoute(st.ll,c,cum);return Object.assign({},st,{s:pr.s,off:pr.off});}).sort((a,b)=>a.s-b.s);
+  const C=prep(cands),FB=prep(allSt.filter(x=>x.pmax>=P.pow));
+  let pos=0,soc=P.soc;const stops=[];let guard=0,warn=[];
+  while(guard++<20){
+    const reach=(soc-P.res)*kmPerPct;
+    if(pos+reach>=total){break;}
+    const pick=(list)=>{const ok=list.filter(x=>x.s>pos+5&&(x.s-pos+x.off)<=reach);if(!ok.length)return null;
+      const far=ok.filter(x=>x.s>=pos+reach*0.55);const pool=far.length?far:ok;
+      const sc=x=>{const pr=x.ekwh??0.7;if(P.prio==="prix")return pr;if(P.prio==="vite")return -Math.min(x.pmax,160)/100+pr*0.2;return pr+(x.pmax<100?0.15:0)+(x.pmax<150?0.04:0);};
+      pool.sort((a,b)=>(sc(a)-sc(b))||(b.s-a.s));return pool[0];};
+    let st=pick(C),fb=false;
+    if(!st){st=pick(FB);fb=true;if(st)warn.push("Arrêt "+(stops.length+1)+" : aucune borne ne respecte vos filtres à portée, borne de secours proposée.");}
+    if(!st){warn.push("Aucune borne de "+P.pow+" kW ou plus atteignable après le km "+Math.round(pos)+". Augmentez le SOC de départ ou baissez la puissance minimale.");break;}
+    const arr=soc-((st.s-pos)+st.off)/kmPerPct;
+    const remain=total-st.s;const need=Math.min(P.max,P.res+5+(remain+st.off)/kmPerPct);
+    const to=Math.max(Math.min(P.max,Math.ceil(need)),Math.min(P.max,arr+10));
+    const mins=chargeSim(arr,to,P.bat,st.pmax);const kwhGrid=(to-arr)/100*P.bat/0.92;
+    stops.push({st,fb,km:st.s,arr,to,mins,kwhGrid,cost:stopCost(st,kwhGrid,mins)});
+    pos=st.s+st.off;soc=to-st.off/kmPerPct;
+  }
+  const arrSoc=soc-(total-pos)/kmPerPct;
+  return {stops,total,arrSoc,warn,cons:cons*100,soc0:P.soc};
+}
+function showPlan(r){
+  planLayer.clearLayers();
+  const drive=routeInfo?routeInfo.min:r.total/90*60;const ch=r.stops.reduce((a,s)=>a+s.mins,0);
+  const costs=r.stops.map(s=>s.cost);const known=costs.filter(x=>x!==null);const tc=known.reduce((a,b)=>a+b,0);
+  const hm=m=>Math.floor(m/60)+" h "+String(Math.round(m%60)).padStart(2,"0");
+  let html=`<div class="tot"><b style="color:#fff">${Math.round(r.total)} km · ${r.stops.length} arrêt(s) · ${hm(drive+ch)} au total</b><br>dont ${hm(ch)} de recharge · coût recharges ≈ ${tc.toFixed(2)} €${known.length<costs.length?" (+ "+(costs.length-known.length)+" au prix inconnu)":""}<br>Arrivée à destination ≈ ${Math.round(r.arrSoc)} % · conso retenue ${r.cons.toFixed(1)} kWh/100 km</div>`;
+  r.warn.forEach(w=>html+=`<p class="chip wa" style="display:block">${esc(w)}</p>`);
+  r.stops.forEach((s,i)=>{const x=s.st;
+    L.marker(x.ll,{icon:L.divIcon({className:"",html:`<div style="background:#00A972;color:#fff;border:2px solid #fff;border-radius:50%;width:28px;height:28px;line-height:24px;text-align:center;font-weight:700;box-shadow:0 1px 4px #0006">${i+1}</div>`})}).bindPopup(()=>popup(x),{maxWidth:300}).addTo(planLayer);
+    html+=`<div class="stop"><b>Arrêt ${i+1} · km ${Math.round(s.km)}</b>${s.fb?' <span class="chip wa">secours</span>':''}${x.hwy?' <span class="chip wa">autoroute</span>':''}<br>${esc(x.name)} — ${esc(x.op)} · ${Math.round(x.pmax)} kW · à ${x.off.toFixed(1)} km de la route<br>
+    Arrivée ≈ <b>${Math.round(s.arr)} %</b> → charger jusqu'à <b>${Math.round(s.to)} %</b> · ≈ ${Math.round(s.mins)} min · ${s.cost===null?"prix inconnu":"≈ "+s.cost.toFixed(2)+" €"}<br>
+    <a class="btn" style="display:inline-block;margin-top:6px;text-decoration:none;font-size:13px;padding:6px 10px" target="_blank" href="https://www.google.com/maps/dir/?api=1&destination=${x.ll[0]},${x.ll[1]}&travelmode=driving">Y aller</a>
+    <a class="btn sec" style="display:inline-block;margin-top:6px;text-decoration:none;font-size:13px;padding:6px 10px" href="#" onclick="goStop(${i});return false;">Voir sur la carte</a></div>`;});
+  if(!r.stops.length&&!r.warn.length)html+="<p>Aucun arrêt nécessaire 🎉</p>";
+  html+=`<p class="hint">Estimations : consommation, courbe de charge et prix sont approchés. En route, mettez à jour le SOC réel puis « Recalculer depuis ma position ».</p><p><button class="btn" id="bReplan">↻ Recalculer depuis ma position</button></p>`;
+  document.getElementById("planOut").innerHTML=html;window._plan=r;
+  document.getElementById("bReplan").onclick=replanFromHere;
+}
+window.goStop=i=>{const x=window._plan.stops[i].st;document.getElementById("shPlan").style.display="none";map.setView(x.ll,14);};
+function readPlanForm(){P.bat=+pBat.value;P.soc=Math.min(100,Math.max(1,toNum(pSoc.value)||P.soc));P.spd=+pSpd.value;P.cons=toNum(pCons.value)||0;P.mar=toNum(pMar.value)||0;P.res=toNum(pRes.value)||15;P.max=Math.min(100,toNum(pMax.value)||80);P.pow=+pPow.value;P.prio=pPrio.value;savePlan();A.url=aUrl.value.trim();A.vin=aVin.value.trim().toUpperCase();A.key=aKey.value.trim();saveAuto();}
+function openPlan(){pBat.value=P.bat;pSoc.value=P.soc;pSpd.value=String(P.spd);pCons.value=P.cons;pMar.value=P.mar;pRes.value=P.res;pMax.value=P.max;pPow.value=String(P.pow);pPrio.value=P.prio||"equi";aUrl.value=A.url;aVin.value=A.vin;aKey.value=A.key;document.getElementById("shPlan").style.display="block";}
+async function runPlan(){
+  readPlanForm();if(!routeCoords){status("Choisissez d'abord une destination.");return;}
+  if(A.url&&A.vin){try{await fetchSoc(false);pSoc.value=P.soc;diag("SOC auto lu : "+P.soc+" %");}catch(e){diag("SOC auto indisponible ("+e.message+"), SOC saisi utilisé");}}
+  document.getElementById("planOut").innerHTML='<p class="hint">Recherche des bornes le long du trajet… (1 à 2 min pour un long trajet)</p>';
+  PLAN_POW=P.pow;const savedCor=S.cor;S.cor=Math.max(S.cor,5);
+  try{await loadRoute();}finally{PLAN_POW=0;S.cor=savedCor;}
+  const cands=visible().filter(x=>x.pmax>=P.pow);
+  diag("Plan : "+cands.length+" bornes candidates sur "+ALL.length);
+  showPlan(computePlan(cands,ALL));
+}
+async function replanFromHere(){
+  readPlanForm();if(!me||!destMarker){status("GPS ou destination manquant.");return;}
+  const d=destMarker.getLatLng();await setDest([d.lat,d.lng]);await runPlan();
+}
+
+
+// ================= SOC automatique (V0.3) =================
+let A=Object.assign({url:"",vin:"",key:""},JSON.parse(localStorage.getItem("bp_auto")||"{}"));
+let SOC=null; // {level, autonomy, at, read}
+function saveAuto(){localStorage.setItem("bp_auto",JSON.stringify(A));}
+async function fetchSoc(fresh){
+  if(!A.url||!A.vin)return null;
+  const u=A.url.replace(/\/+$/,"")+"/get_vehicleinfo/"+encodeURIComponent(A.vin.trim())+"?k="+encodeURIComponent(A.key||"")+(fresh?"&fresh=1":"&from_cache=1");
+  const j=await getJSON(u);
+  const en=(j.energy||[]).find(e=>/elec/i.test(e.type||""))||(j.energy||[])[0];
+  if(!en||en.level===undefined)throw new Error("niveau de batterie absent de la réponse");
+  SOC={level:+en.level,autonomy:en.autonomy,at:en.updated_at?new Date(en.updated_at):null,read:new Date(),charging:(en.charging&&en.charging.status)||""};
+  P.soc=Math.round(SOC.level);savePlan();showSoc();return SOC;
+}
+function showSoc(){
+  const b=document.getElementById("socBadge");if(!SOC){b.style.display="none";return;}
+  const age=SOC.at?Math.round((Date.now()-SOC.at)/60000):null;
+  const cls=age!==null&&age>60?"wa":"ok";
+  b.innerHTML=`<span class="chip ${cls}">🔋 ${Math.round(SOC.level)} %${SOC.autonomy?" · "+SOC.autonomy+" km":""}${age!==null?" · relevé voiture il y a "+(age<120?age+" min":Math.round(age/60)+" h"):""}${SOC.charging&&!/disconnect/i.test(SOC.charging)?" · "+esc(SOC.charging):""}</span>`;
+  b.style.display="block";
+  if(document.getElementById("shPlan").style.display==="block")pSoc.value=P.soc;
+  // écart avec le plan en cours
+  if(window._plan&&window._plan.stops.length&&me&&routeCoords){
+    try{const cum=cumKm(routeCoords);const pr=projOnRoute(me,routeCoords,cum);
+      const cons=(P.cons>0?P.cons:P.spd)*(1+P.mar/100)/100,kmPerPct=(P.bat/100)/cons;
+      const prev=window._plan.stops.filter(s=>s.km<pr.s).pop();
+      const exp=prev?prev.to-(pr.s-prev.km)/kmPerPct:window._plan.soc0-pr.s/kmPerPct;
+      if(Math.abs(exp-SOC.level)>=7)status(`⚠ SOC réel ${Math.round(SOC.level)} % au lieu de ≈ ${Math.round(exp)} % prévus : appuyez sur ⚡ Planifier → « Recalculer depuis ma position ».`);
+    }catch(e){}
+  }
+}
+async function pollSoc(){try{await fetchSoc(false);}catch(e){diag("SOC auto : "+e.message);}}
+setInterval(pollSoc,5*60*1000);
+
 // ---------- Boutons ----------
 document.getElementById("bLoc").onclick=startGps;
-document.getElementById("bHere").onclick=()=>{routeCoords=routeCoords&&false;loadHere();};
+document.getElementById("bHere").onclick=()=>{const keep=routeCoords;routeCoords=null;loadHere().finally(()=>{routeCoords=keep;});};
 document.getElementById("bRoute").onclick=()=>{if(routeLine)routeCoords=routeLine.getLatLngs().map(p=>[p.lat,p.lng]);loadRoute();};
-document.getElementById("bClear").onclick=()=>{if(routeLine)map.removeLayer(routeLine);if(destMarker)map.removeLayer(destMarker);routeLine=destMarker=routeCoords=null;qi.value="";document.getElementById("bRoute").style.display="none";document.getElementById("bClear").style.display="none";status("Trajet effacé.");};
+document.getElementById("bClear").onclick=()=>{if(routeLine)map.removeLayer(routeLine);if(destMarker)map.removeLayer(destMarker);routeLine=destMarker=routeCoords=routeInfo=null;planLayer.clearLayers();document.getElementById("bPlan").style.display="none";qi.value="";document.getElementById("bRoute").style.display="none";document.getElementById("bClear").style.display="none";status("Trajet effacé.");};
 document.getElementById("bList").onclick=showList;
+document.getElementById("bPlan").onclick=openPlan;
+document.getElementById("bSocTest").onclick=async()=>{readPlanForm();const t=document.getElementById("socTest");t.textContent="Lecture…";try{const s=await fetchSoc(true);t.textContent="✔ "+Math.round(s.level)+" % lu"+(s.at?" (relevé du "+s.at.toLocaleString()+")":"");pSoc.value=P.soc;}catch(e){t.textContent="✖ "+e.message;diag("Test SOC : "+e.message);}};
+document.getElementById("bPlanGo").onclick=runPlan;
+document.getElementById("bPlanClose").onclick=()=>document.getElementById("shPlan").style.display="none";
 document.getElementById("bListClose").onclick=()=>document.getElementById("shList").style.display="none";
 document.getElementById("sDist").onclick=()=>{sortBy="dist";showList();};
 document.getElementById("sPrice").onclick=()=>{sortBy="price";showList();};
@@ -376,11 +515,12 @@ document.getElementById("bFilOk").onclick=()=>{
   S.nets=[...document.querySelectorAll("#nets input[data-net]")].filter(i=>i.checked).map(i=>i.dataset.net);
   save();document.getElementById("shFil").style.display="none";
   if(routeCoords&&ALL.length)ALL=ALL.filter(x=>distToRoute(x.ll)<=S.cor);render();};
-["shFil","shList"].forEach(id=>document.getElementById(id).addEventListener("click",e=>{if(e.target.id===id)e.target.style.display="none";}));
+["shFil","shList","shPlan"].forEach(id=>document.getElementById(id).addEventListener("click",e=>{if(e.target.id===id)e.target.style.display="none";}));
 
 // ---------- Application installable ----------
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(e=>diag("Service worker : "+e.message));
 diag("Borne+ V"+VERSION+" démarrée");
+pollSoc();
 </script>
 </body>
 </html>
