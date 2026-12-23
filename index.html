@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#077A9D">
+<title>Borne+ V0.1</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+:root{--p:#077A9D;--a:#FFAB00;--ok:#00A972;--ko:#FF3621;--bg:#fff;--tx:#1b1b1b;--mu:#6b6b6b}
+*{box-sizing:border-box}html,body{margin:0;height:100%;font-family:system-ui,Roboto,Arial,sans-serif;color:var(--tx)}
+#map{position:fixed;inset:0}
+#top{position:fixed;top:env(safe-area-inset-top,0);left:0;right:0;z-index:1000;padding:8px;display:flex;gap:6px}
+#top input{flex:1;font-size:16px;padding:12px 14px;border-radius:24px;border:1px solid #ccc;box-shadow:0 2px 6px #0002}
+#sugg{position:fixed;top:60px;left:8px;right:8px;z-index:1001;background:#fff;border-radius:12px;box-shadow:0 4px 12px #0003;display:none;max-height:50vh;overflow:auto}
+#sugg div{padding:12px 14px;border-bottom:1px solid #eee}
+.fab{position:fixed;right:12px;z-index:1000;width:52px;height:52px;border-radius:50%;border:none;background:#fff;box-shadow:0 2px 8px #0004;font-size:22px}
+#bLoc{bottom:calc(150px + env(safe-area-inset-bottom,0))}#bFil{bottom:calc(210px + env(safe-area-inset-bottom,0))}#bList{bottom:calc(270px + env(safe-area-inset-bottom,0))}
+#bLoc.on{background:var(--p);color:#fff}
+#bar{position:fixed;left:0;right:0;bottom:0;z-index:1000;background:#fff;border-radius:16px 16px 0 0;box-shadow:0 -2px 10px #0003;padding:10px 14px calc(10px + env(safe-area-inset-bottom,0))}
+#bar .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{border:none;border-radius:20px;padding:10px 14px;font-size:15px;background:var(--p);color:#fff}
+.btn.sec{background:#eef6f9;color:var(--p)}.btn.warn{background:#fff3e0;color:#a35f00}
+#status{font-size:13px;color:var(--mu);margin-top:6px}
+.chip{display:inline-block;font-size:12px;padding:3px 8px;border-radius:12px;background:#eee;margin:2px}
+.chip.ko{background:#ffe3e0;color:#b3261e}.chip.ok{background:#dff5ea;color:#0b6b45}.chip.wa{background:#fff3e0;color:#a35f00}
+.sheet{position:fixed;inset:0;z-index:2000;background:#0006;display:none}
+.sheet .in{position:absolute;left:0;right:0;bottom:0;max-height:85vh;overflow:auto;background:#fff;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0))}
+.sheet h3{margin:4px 0 12px}.sheet label{display:block;margin:14px 0 4px;font-weight:600}
+.sheet input[type=number],.sheet select,.sheet input[type=text]{width:100%;font-size:16px;padding:10px;border:1px solid #ccc;border-radius:8px}
+.sheet .sw{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid #eee}
+.sheet .sw input{transform:scale(1.4)}
+.hint{font-size:12px;color:var(--mu)}
+#nets{max-height:30vh;overflow:auto;border:1px solid #eee;border-radius:8px;padding:4px 8px}
+#nets .sw{padding:6px 0}
+.item{padding:10px 0;border-bottom:1px solid #eee}
+.item b{display:block}
+.pop b{font-size:15px}.pop .l{margin:3px 0}.pop a{display:inline-block;margin:6px 6px 0 0;padding:8px 12px;border-radius:16px;background:var(--p);color:#fff;text-decoration:none}
+pre.diag{white-space:pre-wrap;font-size:12px;background:#f6f6f6;padding:8px;border-radius:8px}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="top"><input id="q" type="search" placeholder="Où allez-vous ? (adresse, ville)" autocomplete="off"></div>
+<div id="sugg"></div>
+<button class="fab" id="bList" title="Liste">☰</button>
+<button class="fab" id="bFil" title="Filtres">⚙</button>
+<button class="fab" id="bLoc" title="Ma position">◎</button>
+<div id="bar">
+  <div class="row">
+    <button class="btn" id="bHere">Bornes ici</button>
+    <button class="btn sec" id="bRoute" style="display:none">Bornes sur le trajet</button>
+    <button class="btn warn" id="bClear" style="display:none">✕ Trajet</button>
+  </div>
+  <div id="status">Appuyez sur ◎ pour activer le GPS, puis « Bornes ici ».</div>
+</div>
+
+<div class="sheet" id="shFil"><div class="in">
+  <h3>Filtres</h3>
+  <div class="sw"><span><b>Exclure les bornes d'autoroute</b><br><span class="hint">aires de service et de repos</span></span><input type="checkbox" id="fHwy"></div>
+  <label>Prix maximum (€/kWh, 0 = pas de limite)</label><input type="number" id="fMax" step="0.01" min="0">
+  <label>Exclure les X % les plus chères de la zone (0 = non)</label><input type="number" id="fPct" step="5" min="0" max="90">
+  <div class="sw"><span><b>Masquer les bornes au prix inconnu</b><br><span class="hint">sinon affichées en gris</span></span><input type="checkbox" id="fUnk"></div>
+  <label>Puissance minimale (kW)</label><select id="fPow"><option value="0">Toutes</option><option>7</option><option>22</option><option>50</option><option>100</option><option>150</option></select>
+  <label>Prise</label><select id="fPlug"><option value="">Toutes</option><option value="ccs">Combo CCS</option><option value="t2">Type 2</option><option value="chademo">CHAdeMO</option></select>
+  <label>Largeur du couloir le long du trajet (km)</label><input type="number" id="fCor" step="1" min="1" max="20">
+  <label>Réseaux à exclure</label><div id="nets"><span class="hint">Chargez des bornes pour voir la liste.</span></div>
+  <label>Diagnostic</label><pre class="diag" id="diag"></pre>
+  <label>Identifiant de ressource IRVE (avancé, vide = automatique)</label><input type="text" id="fRid" placeholder="automatique">
+  <p><button class="btn" id="bFilOk">Appliquer</button> <button class="btn sec" id="bFilClose">Fermer</button></p>
+</div></div>
+
+<div class="sheet" id="shList"><div class="in">
+  <h3>Bornes affichées <span class="hint" id="listN"></span></h3>
+  <div class="row"><button class="btn sec" id="sDist">Trier : distance</button> <button class="btn sec" id="sPrice">Trier : prix</button></div>
+  <div id="list"></div>
+  <p><button class="btn sec" id="bListClose">Fermer</button></p>
+</div></div>
+
+<script>
+"use strict";
+const VERSION = "0.1";
+const DATASET = "base-nationale-des-points-de-recharge-pour-vehicules-electriques-en-france-irve";
+const TAB = "https://tabular-api.data.gouv.fr/api/resources/";
+const OVERPASS = "https://overpass-api.de/api/interpreter";
+const GEOCODE = "https://data.geopf.fr/geocodage/search";
+const DIAG = [];
+function diag(m){const t=new Date().toLocaleTimeString();DIAG.unshift(t+"  "+m);if(DIAG.length>40)DIAG.pop();const d=document.getElementById("diag");if(d)d.textContent=DIAG.join("\n");}
+function status(m){document.getElementById("status").innerHTML=m;}
+
+// ---------- Réglages (gardés sur le téléphone) ----------
+const DEF={hwy:true,max:0,pct:0,unk:false,pow:0,plug:"",cor:3,nets:[],rid:""};
+let S=Object.assign({},DEF,JSON.parse(localStorage.getItem("bp_set")||"{}"));
+function save(){localStorage.setItem("bp_set",JSON.stringify(S));}
+
+// ---------- Carte ----------
+const map=L.map("map",{zoomControl:false}).setView([46.6,2.4],6);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);
+const layer=L.layerGroup().addTo(map);
+let routeLine=null,destMarker=null,routeCoords=null;
+
+// ---------- GPS ----------
+let me=null,meMk=null,meAcc=null,follow=false,watchId=null;
+function startGps(){
+  if(!("geolocation" in navigator)){status("Ce navigateur ne donne pas accès au GPS.");return;}
+  if(watchId!==null){follow=!follow;document.getElementById("bLoc").classList.toggle("on",follow);if(follow&&me)map.setView(me,Math.max(map.getZoom(),13));return;}
+  follow=true;document.getElementById("bLoc").classList.add("on");
+  status("Recherche de votre position…");
+  watchId=navigator.geolocation.watchPosition(p=>{
+    me=[p.coords.latitude,p.coords.longitude];
+    if(!meMk){meMk=L.circleMarker(me,{radius:8,color:"#fff",weight:3,fillColor:"#1a73e8",fillOpacity:1}).addTo(map);meAcc=L.circle(me,{radius:p.coords.accuracy,color:"#1a73e8",weight:1,fillOpacity:.1}).addTo(map);map.setView(me,13);status("Position trouvée (± "+Math.round(p.coords.accuracy)+" m).");}
+    else{meMk.setLatLng(me);meAcc.setLatLng(me).setRadius(p.coords.accuracy);if(follow)map.panTo(me);}
+  },e=>{status("GPS refusé ou indisponible : "+e.message+". Vérifiez l'autorisation de localisation de Chrome.");diag("GPS erreur "+e.code+" "+e.message);},
+  {enableHighAccuracy:true,maximumAge:5000,timeout:20000});
+}
+map.on("dragstart",()=>{follow=false;document.getElementById("bLoc").classList.remove("on");});
+
+// ---------- Outils ----------
+const toNum=v=>{if(v===null||v===undefined||v==="")return NaN;return parseFloat(String(v).replace(",","."));};
+const isTrue=v=>v===true||/^(true|1|oui|vrai)$/i.test(String(v||"").trim());
+function km(a,b){const R=6371,r=Math.PI/180,dLa=(b[0]-a[0])*r,dLo=(b[1]-a[1])*r;const x=Math.sin(dLa/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(x));}
+function distToRoute(p){if(!routeCoords)return 0;let m=1e9;for(let i=0;i<routeCoords.length;i+=2){const d=km(p,routeCoords[i]);if(d<m)m=d;}return m;}
+async function getJSON(url,opt){const r=await fetch(url,opt);if(!r.ok)throw new Error("HTTP "+r.status+" "+url.slice(0,80));return r.json();}
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+// ---------- Prix : lecture du champ texte « tarification » ----------
+function parsePrice(txt,gratuit){
+  const o={kwh:null,min:null,fee:0,free:isTrue(gratuit)};
+  if(o.free){o.kwh=0;return o;}
+  if(!txt)return o;
+  const t=String(txt).toLowerCase().replace(/,/g,".").replace(/\s+/g," ");
+  const kwh=[...t.matchAll(/(\d+(?:\.\d+)?)\s*(?:€|eur|euros?)\s*(?:ttc\s*)?(?:\/|par|le|du)\s*kwh/g)].map(m=>+m[1]);
+  const kwh2=[...t.matchAll(/kwh\s*[:=à]\s*(\d+(?:\.\d+)?)\s*(?:€|eur)/g)].map(m=>+m[1]);
+  const all=kwh.concat(kwh2).filter(x=>x>0&&x<3);
+  if(all.length)o.kwh=Math.max(...all); // prix le plus élevé indiqué = prix sans abonnement le plus souvent
+  const mn=[...t.matchAll(/(\d+(?:\.\d+)?)\s*(?:€|eur|euros?)\s*(?:\/|par)\s*(?:min|minute)/g)].map(m=>+m[1]).filter(x=>x>0&&x<5);
+  if(mn.length)o.min=Math.max(...mn);
+  const fe=[...t.matchAll(/(\d+(?:\.\d+)?)\s*(?:€|eur|euros?)\s*(?:\/|par)\s*(?:session|charge|recharge|connexion)/g)].map(m=>+m[1]).filter(x=>x>0&&x<20);
+  if(fe.length)o.fee=Math.max(...fe);
+  return o;
+}
+// coût estimé d'une recharge de 30 kWh, puis ramené au kWh pour comparer
+function cost30(st){
+  const p=st.price;if(p.free)return 0;
+  if(p.kwh===null&&p.min===null)return null;
+  const kw=Math.min(st.pmax||22,150);const mins=30/(kw*0.8)*60;
+  return (p.kwh||0)*30+(p.min||0)*mins+(p.fee||0);
+}
+
+// ---------- Source 1 : base nationale IRVE (data.gouv.fr) ----------
+let RID=null,RID_DYN=null;
+async function resolveRid(){
+  if(S.rid){RID=S.rid;diag("RID manuel "+RID);return;}
+  const c=JSON.parse(localStorage.getItem("bp_rid")||"null");
+  if(c&&Date.now()-c.t<86400000){RID=c.s;RID_DYN=c.d;return;}
+  const d=await getJSON("https://www.data.gouv.fr/api/1/datasets/"+DATASET+"/");
+  const csv=(d.resources||[]).filter(r=>/csv/i.test(r.format||""));
+  const st=csv.find(r=>/statique/i.test(r.title)&&/consolid/i.test(r.title))||csv.find(r=>!/dynamique/i.test(r.title));
+  const dy=csv.find(r=>/dynamique/i.test(r.title));
+  if(!st)throw new Error("Ressource IRVE statique introuvable");
+  RID=st.id;RID_DYN=dy?dy.id:null;
+  localStorage.setItem("bp_rid",JSON.stringify({t:Date.now(),s:RID,d:RID_DYN}));
+  diag("IRVE statique : "+st.title+" ("+RID+")");if(dy)diag("IRVE dynamique : "+dy.title);
+}
+const COLS=["id_station_itinerance","nom_station","nom_operateur","nom_enseigne","adresse_station","consolidated_latitude","consolidated_longitude","id_pdc_itinerance","puissance_nominale","prise_type_2","prise_type_combo_ccs","prise_type_chademo","gratuit","tarification","implantation_station","horaires","date_maj"];
+let useCols=true;
+async function irveBBox(s,w,n,e,minPow){
+  const rows=[];let page=1;
+  while(page<=12){
+    const u=new URL(TAB+RID+"/data/");
+    if(useCols)u.searchParams.set("columns",COLS.join(","));
+    u.searchParams.set("consolidated_latitude__greater",s);u.searchParams.set("consolidated_latitude__less",n);
+    u.searchParams.set("consolidated_longitude__greater",w);u.searchParams.set("consolidated_longitude__less",e);
+    if(minPow>0)u.searchParams.set("puissance_nominale__greater",minPow);
+    u.searchParams.set("page_size","50");u.searchParams.set("page",page);
+    let j;
+    try{j=await getJSON(u.toString());}
+    catch(err){if(useCols&&page===1){useCols=false;diag("Colonnes refusées, nouvel essai sans sélection");continue;}throw err;}
+    rows.push(...(j.data||[]));
+    if(!j.links||!j.links.next||(j.data||[]).length<50)break;page++;
+  }
+  if(page>12)diag("Zone très dense : résultats limités à 600 points de charge, zoomez");
+  return rows;
+}
+function groupIrve(rows){
+  const m=new Map();
+  for(const r of rows){
+    const la=toNum(r.consolidated_latitude),lo=toNum(r.consolidated_longitude);if(isNaN(la)||isNaN(lo))continue;
+    const k=r.id_station_itinerance||(la.toFixed(5)+","+lo.toFixed(5));
+    let s=m.get(k);
+    if(!s){s={id:k,src:"IRVE",name:r.nom_station||"Station",op:(r.nom_operateur||r.nom_enseigne||"Inconnu").trim(),ens:r.nom_enseigne||"",addr:r.adresse_station||"",ll:[la,lo],pdc:[],pmax:0,ccs:false,t2:false,chademo:false,tarif:r.tarification||"",gratuit:r.gratuit,impl:r.implantation_station||"",hor:r.horaires||"",maj:r.date_maj||""};m.set(k,s);}
+    s.pdc.push(r.id_pdc_itinerance);const pw=toNum(r.puissance_nominale);if(!isNaN(pw))s.pmax=Math.max(s.pmax,pw>1000?pw/1000:pw);
+    s.ccs=s.ccs||isTrue(r.prise_type_combo_ccs);s.t2=s.t2||isTrue(r.prise_type_2);s.chademo=s.chademo||isTrue(r.prise_type_chademo);
+    if(!s.tarif&&r.tarification)s.tarif=r.tarification;
+  }
+  return [...m.values()];
+}
+// ---------- Source 2 (secours) : OpenStreetMap ----------
+async function osmBBox(s,w,n,e){
+  const q=`[out:json][timeout:25];node["amenity"="charging_station"](${s},${w},${n},${e});out;`;
+  const j=await getJSON(OVERPASS,{method:"POST",body:"data="+encodeURIComponent(q)});
+  return (j.elements||[]).map(x=>{const t=x.tags||{};let pm=0;for(const k in t){if(/output/.test(k)){const v=toNum(t[k]);if(!isNaN(v))pm=Math.max(pm,v);}}
+    return {id:"osm"+x.id,src:"OSM",name:t.name||"Station",op:(t.operator||t.network||t.brand||"Inconnu").trim(),addr:"",ll:[x.lat,x.lon],pdc:[],pmax:pm,ccs:!!t["socket:type2_combo"],t2:!!t["socket:type2"],chademo:!!t["socket:chademo"],tarif:t.charge||"",gratuit:t.fee==="no",impl:"",hor:t.opening_hours||"",maj:""};});
+}
+// ---------- Autoroute : aires de service / de repos (OSM) ----------
+async function hwyAreas(s,w,n,e){
+  const q=`[out:json][timeout:25];(nwr["highway"~"^(services|rest_area)$"](${s},${w},${n},${e}););out center;`;
+  try{const j=await getJSON(OVERPASS,{method:"POST",body:"data="+encodeURIComponent(q)});
+    return (j.elements||[]).map(x=>x.center?[x.center.lat,x.center.lon]:[x.lat,x.lon]).filter(p=>p[0]);}
+  catch(err){diag("Aires d'autoroute non chargées : "+err.message);return null;}
+}
+function tagHwy(stations,areas){
+  for(const st of stations){
+    const byName=/\b(aire|autoroute)\b|\bA ?\d{1,3}\b/i.test(st.name+" "+st.addr);
+    const byArea=areas?areas.some(a=>km(a,st.ll)<0.45):false;
+    st.hwy=byArea||byName;
+  }
+}
+
+// ---------- Chargement ----------
+let ALL=[];
+async function loadBoxes(boxes,label){
+  status("Chargement des bornes ("+label+")…");
+  let rows=[],src="IRVE";
+  try{
+    await resolveRid();
+    for(let i=0;i<boxes.length;i++){const b=boxes[i];status("Chargement des bornes ("+label+") "+(i+1)+"/"+boxes.length+"…");rows.push(...await irveBBox(b[0],b[1],b[2],b[3],routeCoords?Math.max(S.pow,0):S.pow));}
+    var st=groupIrve(rows);diag("IRVE : "+rows.length+" points de charge, "+st.length+" stations");
+  }catch(err){
+    diag("IRVE indisponible ("+err.message+") → secours OpenStreetMap");src="OSM";st=[];
+    for(const b of boxes){try{st.push(...await osmBBox(...b));}catch(e2){diag("OSM erreur "+e2.message);}}
+  }
+  const uniq=new Map(st.map(x=>[x.id,x]));st=[...uniq.values()];
+  status("Repérage des aires d'autoroute…");
+  let areas=[];for(const b of boxes){const a=await hwyAreas(...b);if(a===null){areas=null;break;}areas.push(...a);}
+  tagHwy(st,areas);
+  for(const x of st){x.price=parsePrice(x.tarif,x.gratuit);x.c30=cost30(x);x.ekwh=x.c30===null?null:x.c30/30;}
+  if(routeCoords)st=st.filter(x=>distToRoute(x.ll)<=S.cor);
+  ALL=st;buildNets();render();
+  status(st.length+" stations trouvées (source "+src+(areas===null?", aires d'autoroute non vérifiées":"")+").");
+}
+function boxAround(c,kmR){const dLa=kmR/111,dLo=kmR/(111*Math.cos(c[0]*Math.PI/180));return [c[0]-dLa,c[1]-dLo,c[0]+dLa,c[1]+dLo];}
+function loadHere(){
+  const b=map.getBounds();let s=b.getSouth(),w=b.getWest(),n=b.getNorth(),e=b.getEast();
+  if(km([s,w],[n,e])>60){const c=me&&map.getBounds().contains(me)?me:[(s+n)/2,(w+e)/2];[s,w,n,e]=boxAround(c,20);map.fitBounds([[s,w],[n,e]]);}
+  loadBoxes([[s,w,n,e]],"zone affichée");
+}
+function loadRoute(){
+  if(!routeCoords)return;const boxes=[];let last=null;
+  for(const p of routeCoords){if(!last||km(last,p)>=25){boxes.push(boxAround(p,Math.max(S.cor,2)+13));last=p;}}
+  boxes.push(boxAround(routeCoords[routeCoords.length-1],Math.max(S.cor,2)+13));
+  if(S.pow<50)diag("Conseil trajet : puissance mini 50 kW pour aller plus vite");
+  loadBoxes(boxes,"trajet");
+}
+
+// ---------- Filtres et affichage ----------
+function visible(){
+  let v=ALL.filter(x=>{
+    if(S.hwy&&x.hwy)return false;
+    if(S.nets.includes(x.op))return false;
+    if(S.pow>0&&x.pmax&&x.pmax<S.pow)return false;
+    if(S.plug&&!x[S.plug])return false;
+    if(x.ekwh===null&&S.unk)return false;
+    if(S.max>0&&x.ekwh!==null&&x.ekwh>S.max)return false;
+    return true;});
+  if(S.pct>0){const pr=v.filter(x=>x.ekwh!==null).map(x=>x.ekwh).sort((a,b)=>a-b);
+    if(pr.length>=5){const cut=pr[Math.max(0,Math.ceil(pr.length*(1-S.pct/100))-1)];v=v.filter(x=>x.ekwh===null||x.ekwh<=cut);}}
+  return v;
+}
+function color(x){if(x.ekwh===null)return "#919191";if(x.ekwh<=0.35)return "#00A972";if(x.ekwh<=0.5)return "#FFAB00";return "#FF3621";}
+function popup(x){
+  const pr=x.price.free?"Gratuit":(x.ekwh===null?"Prix non communiqué":"≈ "+x.ekwh.toFixed(2)+" €/kWh · ≈ "+x.c30.toFixed(2)+" € pour 30 kWh");
+  const nav=`https://www.google.com/maps/dir/?api=1&destination=${x.ll[0]},${x.ll[1]}&travelmode=driving`;
+  const waze=`https://waze.com/ul?ll=${x.ll[0]},${x.ll[1]}&navigate=yes`;
+  return `<div class="pop"><b>${esc(x.name)}</b><div class="l">${esc(x.op)}${x.hwy?' <span class="chip wa">autoroute</span>':''}</div>
+  <div class="l">${x.pmax?Math.round(x.pmax)+" kW max":""} ${x.ccs?'<span class="chip">CCS</span>':''}${x.t2?'<span class="chip">T2</span>':''}${x.chademo?'<span class="chip">CHAdeMO</span>':''} · ${x.pdc.length||"?"} point(s)</div>
+  <div class="l"><b style="font-size:14px">${pr}</b></div>${x.tarif?`<div class="l hint">Tarif déclaré : ${esc(String(x.tarif).slice(0,220))}</div>`:""}
+  ${x.addr?`<div class="l hint">${esc(x.addr)}</div>`:""}${x.hor?`<div class="l hint">Horaires : ${esc(x.hor)}</div>`:""}
+  <div class="l" id="dyn_${CSS.escape(x.id)}">${x.src==="IRVE"?`<a href="#" onclick="dyn('${esc(x.id)}');return false;" style="background:#eef6f9;color:#077A9D">État en direct</a>`:""}</div>
+  <a href="${nav}" target="_blank">Y aller (Maps)</a><a href="${waze}" target="_blank" style="background:#33ccff">Waze</a>
+  <div class="hint">Source ${x.src}${x.maj?" · MAJ "+esc(x.maj):""}</div></div>`;
+}
+function render(){
+  layer.clearLayers();const v=visible();
+  for(const x of v){L.circleMarker(x.ll,{radius:x.pmax>=100?9:7,color:"#fff",weight:2,fillColor:color(x),fillOpacity:1}).bindPopup(()=>popup(x),{maxWidth:300}).addTo(layer);}
+  const hid=ALL.length-v.length;
+  if(ALL.length)status(v.length+" stations affichées"+(hid?" · "+hid+" masquées par vos filtres":"")+(S.hwy?" · autoroute exclue":""));
+  window._vis=v;
+}
+// état en direct (données dynamiques IRVE) pour une station
+window.dyn=async function(id){
+  const x=ALL.find(s=>s.id===id);const el=document.getElementById("dyn_"+CSS.escape(id));if(!x||!el)return;
+  if(!RID_DYN){el.innerHTML='<span class="hint">Flux en direct introuvable.</span>';return;}
+  el.innerHTML='<span class="hint">Lecture de l\'état…</span>';
+  const out=[];
+  for(const p of x.pdc.filter(Boolean).slice(0,8)){
+    try{const u=new URL(TAB+RID_DYN+"/data/");u.searchParams.set("id_pdc_itinerance__exact",p);u.searchParams.set("page_size","1");
+      const j=await getJSON(u.toString());const r=(j.data||[])[0];
+      if(!r){out.push('<span class="chip">'+esc(p.slice(-6))+' : pas d\'info</span>');continue;}
+      const age=r.horodatage?Math.round((Date.now()-new Date(r.horodatage))/60000):null;
+      const libre=r.occupation_pdc==="libre",hs=r.etat_pdc==="hors_service";
+      const cls=hs?"ko":(libre&&age!==null&&age<=5?"ok":"wa");
+      out.push(`<span class="chip ${cls}">${hs?"hors service":esc(r.occupation_pdc||"?")}${age!==null?" · il y a "+(age<120?age+" min":Math.round(age/60)+" h"):""}</span>`);
+    }catch(e){out.push('<span class="chip">erreur</span>');diag("Direct : "+e.message);}
+  }
+  el.innerHTML=out.join(" ")||'<span class="hint">Aucun point de charge identifié.</span>';
+};
+
+// ---------- Liste ----------
+let sortBy="dist";
+function showList(){
+  const v=(window._vis||[]).slice();const ref=me||[map.getCenter().lat,map.getCenter().lng];
+  v.forEach(x=>x._d=km(ref,x.ll));
+  v.sort(sortBy==="dist"?(a,b)=>a._d-b._d:(a,b)=>(a.ekwh??9)-(b.ekwh??9));
+  document.getElementById("listN").textContent="("+v.length+")";
+  document.getElementById("list").innerHTML=v.slice(0,150).map((x,i)=>`<div class="item" onclick="goTo(${i})"><b>${esc(x.name)}</b>${esc(x.op)} · ${x.pmax?Math.round(x.pmax)+" kW":"?"} · ${x._d.toFixed(1)} km · ${x.ekwh===null?"prix ?":x.ekwh.toFixed(2)+" €/kWh"}${x.hwy?' <span class="chip wa">autoroute</span>':''}</div>`).join("")||"<p>Aucune borne.</p>";
+  window._list=v;document.getElementById("shList").style.display="block";
+}
+window.goTo=i=>{const x=window._list[i];document.getElementById("shList").style.display="none";map.setView(x.ll,15);L.popup({maxWidth:300}).setLatLng(x.ll).setContent(popup(x)).openOn(map);};
+
+// ---------- Réseaux ----------
+function buildNets(){
+  const c={};ALL.forEach(x=>c[x.op]=(c[x.op]||0)+1);
+  const names=[...new Set(Object.keys(c).concat(S.nets))].sort((a,b)=>(c[b]||0)-(c[a]||0));
+  document.getElementById("nets").innerHTML=names.map(n=>`<div class="sw"><span>${esc(n)} <span class="hint">${c[n]||0}</span></span><input type="checkbox" data-net="${esc(n)}" ${S.nets.includes(n)?"checked":""}></div>`).join("")||'<span class="hint">Aucun réseau.</span>';
+}
+
+// ---------- Destination et itinéraire ----------
+let tmr=null;const qi=document.getElementById("q"),sg=document.getElementById("sugg");
+qi.addEventListener("input",()=>{clearTimeout(tmr);const v=qi.value.trim();if(v.length<3){sg.style.display="none";return;}
+  tmr=setTimeout(async()=>{try{const u=new URL(GEOCODE);u.searchParams.set("q",v);u.searchParams.set("limit","6");u.searchParams.set("autocomplete","1");
+    if(me){u.searchParams.set("lat",me[0]);u.searchParams.set("lon",me[1]);}
+    const j=await getJSON(u.toString());const f=j.features||[];
+    sg.innerHTML=f.map((x,i)=>`<div data-i="${i}">${esc(x.properties.label)}</div>`).join("");sg.style.display=f.length?"block":"none";sg._f=f;
+  }catch(e){diag("Géocodage : "+e.message);}},350);});
+sg.addEventListener("click",ev=>{const i=ev.target.dataset.i;if(i===undefined)return;const f=sg._f[i];sg.style.display="none";qi.value=f.properties.label;qi.blur();
+  const c=f.geometry.coordinates;setDest([c[1],c[0]]);});
+async function route(a,b){
+  try{const u=`https://data.geopf.fr/navigation/itineraire?resource=bdtopo-osrm&profile=car&optimization=fastest&start=${a[1]},${a[0]}&end=${b[1]},${b[0]}&geometryFormat=geojson&getSteps=false`;
+    const j=await getJSON(u);return {c:j.geometry.coordinates.map(p=>[p[1],p[0]]),km:j.distance,min:j.duration,src:"IGN"};}
+  catch(e){diag("Itinéraire IGN indisponible ("+e.message+") → OSRM");
+    const j=await getJSON(`https://router.project-osrm.org/route/v1/driving/${a[1]},${a[0]};${b[1]},${b[0]}?overview=full&geometries=geojson`);
+    const r=j.routes[0];return {c:r.geometry.coordinates.map(p=>[p[1],p[0]]),km:r.distance/1000,min:r.duration/60,src:"OSRM"};}
+}
+async function setDest(d){
+  if(!me){status("Activez d'abord le GPS (◎) pour partir de votre position.");startGps();return;}
+  if(destMarker)map.removeLayer(destMarker);destMarker=L.marker(d).addTo(map);
+  status("Calcul de l'itinéraire…");
+  try{const r=await route(me,d);routeCoords=r.c;
+    if(routeLine)map.removeLayer(routeLine);routeLine=L.polyline(routeCoords,{color:"#077A9D",weight:6,opacity:.8}).addTo(map);
+    map.fitBounds(routeLine.getBounds(),{padding:[40,40]});follow=false;document.getElementById("bLoc").classList.remove("on");
+    document.getElementById("bRoute").style.display="";document.getElementById("bClear").style.display="";
+    status(`Trajet : ${Math.round(r.km)} km · ${Math.floor(r.min/60)} h ${String(Math.round(r.min%60)).padStart(2,"0")} (source ${r.src}). Appuyez sur « Bornes sur le trajet ».`);
+  }catch(e){status("Itinéraire impossible : "+e.message);}
+}
+
+// ---------- Boutons ----------
+document.getElementById("bLoc").onclick=startGps;
+document.getElementById("bHere").onclick=()=>{routeCoords=routeCoords&&false;loadHere();};
+document.getElementById("bRoute").onclick=()=>{if(routeLine)routeCoords=routeLine.getLatLngs().map(p=>[p.lat,p.lng]);loadRoute();};
+document.getElementById("bClear").onclick=()=>{if(routeLine)map.removeLayer(routeLine);if(destMarker)map.removeLayer(destMarker);routeLine=destMarker=routeCoords=null;qi.value="";document.getElementById("bRoute").style.display="none";document.getElementById("bClear").style.display="none";status("Trajet effacé.");};
+document.getElementById("bList").onclick=showList;
+document.getElementById("bListClose").onclick=()=>document.getElementById("shList").style.display="none";
+document.getElementById("sDist").onclick=()=>{sortBy="dist";showList();};
+document.getElementById("sPrice").onclick=()=>{sortBy="price";showList();};
+function openFil(){fHwy.checked=S.hwy;fMax.value=S.max;fPct.value=S.pct;fUnk.checked=S.unk;fPow.value=S.pow;fPlug.value=S.plug;fCor.value=S.cor;fRid.value=S.rid;document.getElementById("diag").textContent=DIAG.join("\n")||"Version "+VERSION;document.getElementById("shFil").style.display="block";}
+document.getElementById("bFil").onclick=openFil;
+document.getElementById("bFilClose").onclick=()=>document.getElementById("shFil").style.display="none";
+document.getElementById("bFilOk").onclick=()=>{
+  S.hwy=fHwy.checked;S.max=toNum(fMax.value)||0;S.pct=Math.min(90,toNum(fPct.value)||0);S.unk=fUnk.checked;S.pow=+fPow.value;S.plug=fPlug.value;S.cor=toNum(fCor.value)||3;
+  const nr=fRid.value.trim();if(nr!==S.rid){S.rid=nr;localStorage.removeItem("bp_rid");useCols=true;}
+  S.nets=[...document.querySelectorAll("#nets input[data-net]")].filter(i=>i.checked).map(i=>i.dataset.net);
+  save();document.getElementById("shFil").style.display="none";
+  if(routeCoords&&ALL.length)ALL=ALL.filter(x=>distToRoute(x.ll)<=S.cor);render();};
+["shFil","shList"].forEach(id=>document.getElementById(id).addEventListener("click",e=>{if(e.target.id===id)e.target.style.display="none";}));
+
+// ---------- Application installable ----------
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(e=>diag("Service worker : "+e.message));
+diag("Borne+ V"+VERSION+" démarrée");
+</script>
+</body>
+</html>
